@@ -101,7 +101,7 @@ a { color: var(--accent); }
         <label class="btn">ファイルから読み込む<input type="file" id="importFile" accept=".json,application/json" class="hidden"></label>
       </div>
     </div>
-    <p class="note">書誌データ：<a href="https://ndlsearch.ndl.go.jp/" target="_blank" rel="noopener">国立国会図書館サーチ</a>。発売予定の巻は、出版社が登録している分だけ表示されます。</p>
+    <p class="note">このページは<a href="https://ndlsearch.ndl.go.jp/" target="_blank" rel="noopener">国立国会図書館サーチ（NDLサーチ）</a>のAPIを利用しています。発売予定の巻は、出版社が登録している分だけ表示されます。</p>
   </section>
 </main>
 
@@ -151,7 +151,8 @@ a { color: var(--accent); }
 const STORE_KEY = 'comicCheck.v1';
 const NDL_API = 'https://ndlsearch.ndl.go.jp/api/opensearch';
 const CACHE_HOURS = 12;
-const REQUEST_GAP_MS = 5000;  // NDL は連続アクセスで 429 を返すため間隔をあける
+const REQUEST_GAP_MS = 8000;  // NDL は連続アクセスで 429 を返すため間隔をあける
+const BUSY_MSG = '国立国会図書館サーチが混み合っているため中断しました。1時間ほどおいてから、もう一度押すと続きから確認します';
 
 let state = load();
 let tab = 'own';
@@ -298,28 +299,22 @@ async function fetchNdl(title, creator) {
   const p = new URLSearchParams({ title, cnt: '500', from: String(new Date().getFullYear() - state.settings.years) });
   if (creator) p.set('creator', creator);
   const url = `${NDL_API}?${p}`;
-  let wait = 15000;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 40000);
-    let res;
-    try {
-      res = await fetch(url, { signal: ctl.signal });
-    } catch (e) {
-      res = null;
-    } finally {
-      clearTimeout(timer);
-    }
-    if (res && res.ok) return parseItems(await res.text());
-    if (res && res.status !== 429 && res.status < 500) throw new Error(`検索に失敗しました（${res.status}）`);
-    if (attempt === 3) break;
-    const msg = `混み合っています。${wait / 1000}秒待って再試行します…`;
-    setProgress(msg);
-    if ($('addDlg').open) $('searchMsg').textContent = msg;
-    await sleep(wait);
-    wait *= 2;
+  // 断られたときに再試行を重ねると遮断が長引くので、1回で諦めて呼び出し側で中断する
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 40000);
+  let res = null;
+  try {
+    res = await fetch(url, { signal: ctl.signal });
+  } catch (e) {
+    res = null;
+  } finally {
+    clearTimeout(timer);
   }
-  throw new Error('混み合っているため検索できませんでした。時間をおいて試してください');
+  if (res && res.ok) return parseItems(await res.text());
+  if (res && res.status !== 429 && res.status < 500) throw new Error(`検索に失敗しました（${res.status}）`);
+  const err = new Error(BUSY_MSG);
+  err.busy = true;
+  throw err;
 }
 
 function setProgress(msg) { $('progress').textContent = msg || ''; }
@@ -334,7 +329,7 @@ async function checkAll(force) {
   }
   checking = true;
   $('checkBtn').disabled = true;
-  let done = 0, failed = 0;
+  let done = 0, failed = 0, busy = false;
   for (const s of stale) {
     setProgress(`確認中 ${done + 1}/${stale.length}：${s.title}`);
     try {
@@ -342,6 +337,7 @@ async function checkAll(force) {
       s.cache = { at: Date.now(), vols: toVolumes(items, s.title) };
       delete s.error;
     } catch (e) {
+      if (e.busy) { busy = true; break; }
       s.error = e.message;
       failed++;
     }
@@ -352,7 +348,8 @@ async function checkAll(force) {
   }
   checking = false;
   $('checkBtn').disabled = false;
-  setProgress(failed ? `完了（${failed}件失敗）` : '完了');
+  if (busy) setProgress(`${done}/${stale.length}件確認済み。${BUSY_MSG}`);
+  else setProgress(failed ? `完了（${failed}件失敗）` : '完了');
 }
 
 /* ---------- 表示 ---------- */
@@ -540,7 +537,7 @@ async function checkOne(s) {
     delete s.error;
     setProgress('');
   } catch (e) {
-    s.error = e.message;
+    if (!e.busy) s.error = e.message;
     setProgress(e.message);
   }
   checking = false;
