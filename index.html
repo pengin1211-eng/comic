@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2b4c7e">
+<title>コミック新刊チェック</title>
+<style>
+:root {
+  --bg: #f4f5f7; --card: #fff; --text: #1d2330; --sub: #667085; --line: #e1e4ea;
+  --accent: #2b4c7e; --new: #c0392b; --soon: #b7791f; --ok: #2f855a;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #14171c; --card: #1e232b; --text: #e6e9ef; --sub: #9aa3b2; --line: #2f3642;
+          --accent: #7fa6e0; --new: #ff7b6b; --soon: #f0b44c; --ok: #6fcf97; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+       background: var(--bg); color: var(--text); font-size: 16px; line-height: 1.5; }
+header { position: sticky; top: 0; z-index: 5; background: var(--accent); color: #fff; padding: 10px 14px; }
+header h1 { margin: 0; font-size: 18px; }
+nav { display: flex; gap: 4px; margin-top: 8px; }
+nav button { flex: 1; border: 0; border-radius: 8px; padding: 8px 4px; font-size: 14px;
+             background: rgba(255,255,255,.15); color: #fff; }
+nav button.on { background: #fff; color: #2b4c7e; font-weight: bold; }
+main { padding: 12px; max-width: 720px; margin: 0 auto; }
+.bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+.btn { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 8px;
+       padding: 8px 12px; font-size: 15px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.small { padding: 4px 10px; font-size: 14px; }
+.btn:disabled { opacity: .5; }
+#progress { color: var(--sub); font-size: 13px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+.card h2 { margin: 0 0 4px; font-size: 17px; }
+.meta { color: var(--sub); font-size: 13px; }
+.badges { margin: 6px 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.badge { font-size: 13px; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.b-new { color: var(--new); font-weight: bold; }
+.b-soon { color: var(--soon); }
+.b-ok { color: var(--ok); }
+.b-none { color: var(--sub); }
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.row .label { font-size: 14px; min-width: 7em; }
+.empty { text-align: center; color: var(--sub); padding: 30px 10px; }
+dialog { border: 0; border-radius: 12px; padding: 16px; width: min(94vw, 520px); background: var(--card); color: var(--text); }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+label.f { display: block; margin: 10px 0 4px; font-size: 14px; color: var(--sub); }
+input[type=text], input[type=number], select, textarea {
+  width: 100%; font-size: 16px; padding: 8px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); color: var(--text); }
+textarea { min-height: 120px; font-family: monospace; font-size: 12px; }
+.cand { display: block; width: 100%; text-align: left; margin-top: 6px; }
+.note { font-size: 13px; color: var(--sub); }
+.hidden { display: none !important; }
+a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>コミック新刊チェック</h1>
+  <nav>
+    <button data-tab="own" class="on">持っている本</button>
+    <button data-tab="rent">レンタル</button>
+    <button data-tab="settings">設定</button>
+  </nav>
+</header>
+<main>
+  <section id="listView">
+    <div class="bar">
+      <button class="btn primary" id="checkBtn">新刊をチェック</button>
+      <button class="btn" id="addBtn">＋ 追加</button>
+      <span id="progress"></span>
+    </div>
+    <div id="list"></div>
+  </section>
+
+  <section id="settingsView" class="hidden">
+    <div class="card">
+      <h2>レンタル入荷の目安</h2>
+      <p class="note">発売日から何日たったら「店頭に入っているかも」と表示するかの目安です。実際の入荷時期に合わせて調整してください。</p>
+      <label class="f">発売から（日）</label>
+      <input type="number" id="lagDays" min="0" max="365">
+    </div>
+    <div class="card">
+      <h2>検索する期間</h2>
+      <p class="note">何年前から後に出た本を探すかです。長いあいだ新刊が出ていない作品は、期間を延ばすと見つかります。</p>
+      <label class="f">さかのぼる年数</label>
+      <input type="number" id="years" min="1" max="30">
+    </div>
+    <div class="card">
+      <h2>バックアップ</h2>
+      <p class="note">リストはこのスマホのブラウザの中にだけ保存されています。ブラウザのデータを消すと消えるので、ときどき書き出してください。</p>
+      <div class="row">
+        <button class="btn" id="exportFile">ファイルに保存</button>
+        <button class="btn" id="exportText">下の欄に書き出す</button>
+      </div>
+      <textarea id="backupText" placeholder="ここに書き出した内容を貼り付けて「読み込む」を押すと復元できます"></textarea>
+      <div class="row">
+        <button class="btn" id="importText">欄の内容を読み込む</button>
+        <label class="btn">ファイルから読み込む<input type="file" id="importFile" accept=".json,application/json" class="hidden"></label>
+      </div>
+    </div>
+    <p class="note">書誌データ：<a href="https://ndlsearch.ndl.go.jp/" target="_blank" rel="noopener">国立国会図書館サーチ</a>。発売予定の巻は、出版社が登録している分だけ表示されます。</p>
+  </section>
+</main>
+
+<dialog id="addDlg">
+  <h2 style="margin-top:0">作品を追加</h2>
+  <div id="addStep1">
+    <label class="f">作品名</label>
+    <input type="text" id="qTitle" placeholder="例：ONE PIECE">
+    <label class="f">作者（任意・名字だけでも可）</label>
+    <input type="text" id="qCreator" placeholder="例：尾田">
+    <div class="row">
+      <button class="btn primary" id="searchBtn">検索</button>
+      <button class="btn" data-close>やめる</button>
+    </div>
+    <div id="searchMsg" class="note"></div>
+    <div id="cands"></div>
+  </div>
+  <div id="addStep2" class="hidden">
+    <form id="editForm">
+      <label class="f">作品名（この表記で検索します）</label>
+      <input type="text" id="eTitle" required>
+      <label class="f">作者（任意）</label>
+      <input type="text" id="eCreator">
+      <label class="f">種類</label>
+      <select id="eKind">
+        <option value="own">持っている本</option>
+        <option value="rent">レンタル</option>
+      </select>
+      <label class="f" id="eVolLabel">持っている最新の巻</label>
+      <input type="number" id="eVol" min="0" required>
+      <div id="eShopWrap">
+        <label class="f">店頭で確認した最新の巻（任意）</label>
+        <input type="number" id="eShop" min="0">
+      </div>
+      <div class="row">
+        <button class="btn primary" type="submit">保存</button>
+        <button class="btn" type="button" data-close>やめる</button>
+        <button class="btn" type="button" id="deleteBtn" style="margin-left:auto">削除</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<script>
+'use strict';
+
+const STORE_KEY = 'comicCheck.v1';
+const NDL_API = 'https://ndlsearch.ndl.go.jp/api/opensearch';
+const CACHE_HOURS = 12;
+const REQUEST_GAP_MS = 5000;  // NDL は連続アクセスで 429 を返すため間隔をあける
+
+let state = load();
+let tab = 'own';
+let editingId = null;
+let checking = false;
+
+function load() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) { s = null; }
+  s = s || {};
+  s.series = Array.isArray(s.series) ? s.series : [];
+  s.settings = Object.assign({ lagDays: 30, years: 3 }, s.settings || {});
+  return s;
+}
+function save() { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ---------- 書誌データの解析 ---------- */
+
+function norm(s) {
+  return String(s || '').normalize('NFKC').toLowerCase()
+    .replace(/[\s・:：\-‐－―ー〜~!！?？.,、。'"“”‘’()（）\[\]［］【】「」『』〔〕]/g, '');
+}
+
+// 納本後のデータは「DEAD Tube : They get hooked…」のように副題付き、予告データは副題なしで登録されるため、副題を外して照合する
+function mainTitle(s) {
+  return String(s || '').normalize('NFKC').split(/\s+:\s+/)[0].trim();
+}
+
+function parseDate(raw) {
+  const s = String(raw || '').normalize('NFKC');
+  const m = s.match(/(\d{4})(?:[.\-\/](\d{1,2}))?(?:[.\-\/](\d{1,2}))?/);
+  if (!m) return null;
+  const d = { y: +m[1], m: m[2] ? +m[2] : 0, d: m[3] ? +m[3] : 0 };
+  d.p = d.d ? 3 : d.m ? 2 : 1;
+  return d;
+}
+function dateKey(d) { return d ? d.y * 10000 + d.m * 100 + d.d : 0; }
+function fmtDate(d) {
+  if (!d) return '日付不明';
+  if (d.p === 3) return `${d.y}年${d.m}月${d.d}日`;
+  if (d.p === 2) return `${d.y}年${d.m}月`;
+  return `${d.y}年`;
+}
+function today0() { const t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()); }
+function isFuture(d) {
+  if (!d) return false;
+  const t = today0();
+  if (d.p === 3) return new Date(d.y, d.m - 1, d.d) > t;
+  if (d.p === 2) return d.y * 12 + d.m > t.getFullYear() * 12 + t.getMonth() + 1;
+  return d.y > t.getFullYear();
+}
+// 月までしか分からない日付は、その月の1日として数える
+function daysSince(d) {
+  if (!d) return null;
+  const base = new Date(d.y, (d.m || 1) - 1, d.d || 1);
+  return Math.floor((today0() - base) / 86400000);
+}
+
+function parseItems(xmlText) {
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('応答を読み取れませんでした');
+  const txt = (el, tag) => { const n = el.getElementsByTagName(tag)[0]; return n ? n.textContent.trim() : ''; };
+  return Array.from(doc.getElementsByTagName('item')).map((it) => {
+    let isbn = '';
+    for (const n of it.getElementsByTagName('dc:identifier')) {
+      if (n.getAttribute('xsi:type') === 'dcndl:ISBN') { isbn = n.textContent.replace(/[^0-9X]/gi, ''); break; }
+    }
+    return {
+      title: txt(it, 'title'),
+      volume: txt(it, 'dcndl:volume'),
+      date: parseDate(txt(it, 'dcterms:issued') || txt(it, 'pubDate')),
+      isbn,
+      category: txt(it, 'category'),
+      link: txt(it, 'link'),
+      publisher: txt(it, 'dc:publisher'),
+    };
+  });
+}
+
+function isJapaneseBook(it) {
+  if (it.category && it.category !== '図書') return false;
+  return /^9784/.test(it.isbn) || /^4\d{8}[\dX]$/i.test(it.isbn);
+}
+
+// 巻数と作品名を取り出す。通常巻は「タイトル＋巻（巻115 / 10 / 第3巻 / Volume 109）」か「タイトル 116」の形で登録されている
+// 4桁の数字は年号（シネマガジン2026 など）なので巻として扱わない
+// 「24億脱出編26」のようにシリーズ内の編名が付く場合は、編名までを作品名として扱う
+function splitVolume(it) {
+  const vol = it.volume.normalize('NFKC').trim();
+  if (vol) {
+    const m = vol.match(/^(?:第|巻|vol(?:ume)?\.?)?\s*(\d{1,3})\s*巻?$/i);
+    // 予告データは「鬼門街KARMA 13」＋「13巻」のように題名にも巻数が入ることがある
+    if (m) return { base: it.title.normalize('NFKC').replace(new RegExp(`\\s*${+m[1]}\\s*巻?$`), ''), vol: +m[1] };
+    const p = vol.match(/^(.*\D)\s*(\d{1,3})\s*巻?$/);
+    return p ? { base: `${mainTitle(it.title)} ${p[1].trim()}`, vol: +p[2] } : null;
+  }
+  const t = it.title.normalize('NFKC').trim();
+  const m = t.match(/^(.*?)\s*[(（]?\s*(?:第)?(\d{1,3})\s*巻?\s*[)）]?$/);
+  return m && m[1] && !/\d$/.test(m[1]) ? { base: m[1], vol: +m[2] } : null;
+}
+
+function toVolumes(items, seriesTitle) {
+  const key = norm(mainTitle(seriesTitle));
+  const byVol = new Map();
+  for (const it of items) {
+    if (!isJapaneseBook(it)) continue;
+    const sv = splitVolume(it);
+    if (!sv || norm(mainTitle(sv.base)) !== key) continue;
+    const cur = byVol.get(sv.vol);
+    // 予告データと納本後のデータが両方あるので、日付が細かい方を残す
+    if (!cur || (it.date && (!cur.date || it.date.p > cur.date.p))) {
+      byVol.set(sv.vol, { vol: sv.vol, date: it.date, isbn: it.isbn, link: it.link });
+    }
+  }
+  return Array.from(byVol.values()).sort((a, b) => a.vol - b.vol);
+}
+
+function candidates(items) {
+  const groups = new Map();
+  for (const it of items) {
+    if (!isJapaneseBook(it)) continue;
+    const sv = splitVolume(it);
+    if (!sv) continue;
+    const k = norm(mainTitle(sv.base));
+    const g = groups.get(k) || { title: mainTitle(sv.base), count: 0, maxVol: 0, nextVol: null, publisher: it.publisher };
+    g.count++;
+    // 発売前の巻を「持っている巻」の初期値にしないよう分けて数える
+    if (isFuture(it.date)) {
+      if (!g.nextVol || sv.vol < g.nextVol.vol) g.nextVol = { vol: sv.vol, date: it.date };
+    } else {
+      g.maxVol = Math.max(g.maxVol, sv.vol);
+    }
+    groups.set(k, g);
+  }
+  return Array.from(groups.values()).sort((a, b) => b.count - a.count);
+}
+
+/* ---------- 通信 ---------- */
+
+async function fetchNdl(title, creator) {
+  const p = new URLSearchParams({ title, cnt: '500', from: String(new Date().getFullYear() - state.settings.years) });
+  if (creator) p.set('creator', creator);
+  const url = `${NDL_API}?${p}`;
+  let wait = 15000;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 40000);
+    let res;
+    try {
+      res = await fetch(url, { signal: ctl.signal });
+    } catch (e) {
+      res = null;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (res && res.ok) return parseItems(await res.text());
+    if (res && res.status !== 429 && res.status < 500) throw new Error(`検索に失敗しました（${res.status}）`);
+    if (attempt === 3) break;
+    const msg = `混み合っています。${wait / 1000}秒待って再試行します…`;
+    setProgress(msg);
+    if ($('addDlg').open) $('searchMsg').textContent = msg;
+    await sleep(wait);
+    wait *= 2;
+  }
+  throw new Error('混み合っているため検索できませんでした。時間をおいて試してください');
+}
+
+function setProgress(msg) { $('progress').textContent = msg || ''; }
+
+async function checkAll(force) {
+  if (checking) return;
+  const targets = state.series.filter((s) => s.kind === tab || tab === 'settings');
+  const stale = targets.filter((s) => force || !s.cache || Date.now() - s.cache.at > CACHE_HOURS * 3600000);
+  if (!stale.length) {
+    if (targets.length && confirm(`${CACHE_HOURS}時間以内に確認済みです。もう一度すべて確認しますか？`)) return checkAll(true);
+    return;
+  }
+  checking = true;
+  $('checkBtn').disabled = true;
+  let done = 0, failed = 0;
+  for (const s of stale) {
+    setProgress(`確認中 ${done + 1}/${stale.length}：${s.title}`);
+    try {
+      const items = await fetchNdl(s.title, s.creator);
+      s.cache = { at: Date.now(), vols: toVolumes(items, s.title) };
+      delete s.error;
+    } catch (e) {
+      s.error = e.message;
+      failed++;
+    }
+    save();
+    render();
+    done++;
+    if (done < stale.length) await sleep(REQUEST_GAP_MS);
+  }
+  checking = false;
+  $('checkBtn').disabled = false;
+  setProgress(failed ? `完了（${failed}件失敗）` : '完了');
+}
+
+/* ---------- 表示 ---------- */
+
+function summarize(s) {
+  const vols = (s.cache && s.cache.vols) || [];
+  const released = vols.filter((v) => !isFuture(v.date));
+  const upcoming = vols.filter((v) => isFuture(v.date));
+  const latest = released[released.length - 1] || null;
+  const next = upcoming.find((v) => v.vol > s.vol) || null;
+  const newer = released.filter((v) => v.vol > s.vol);
+  return { vols, latest, next, newer };
+}
+
+function badgesFor(s, sm) {
+  const b = [];
+  if (s.error) b.push(['b-none', `エラー：${s.error}`]);
+  if (!s.cache) { b.push(['b-none', '未確認']); return b; }
+  if (!sm.vols.length) {
+    b.push(['b-none', `直近${state.settings.years}年の新刊は見つかりません`]);
+    return b;
+  }
+  if (sm.newer.length) {
+    const first = sm.newer[0];
+    b.push(['b-new', `新刊あり：${first.vol}巻（${fmtDate(first.date)}）${sm.newer.length > 1 ? ` ほか${sm.newer.length - 1}冊` : ''}`]);
+    if (s.kind === 'rent') {
+      if ((s.shopVol || 0) > s.vol) {
+        b.push(['b-ok', `店頭で${s.shopVol}巻まで確認済み`]);
+      } else {
+        const days = daysSince(first.date);
+        const lag = state.settings.lagDays;
+        if (days >= lag) b.push(['b-soon', `発売から${days}日：入荷しているかも`]);
+        else b.push(['b-none', `入荷の目安まであと${lag - days}日`]);
+      }
+    }
+  } else {
+    b.push(['b-ok', '最新巻まで' + (s.kind === 'rent' ? '借りています' : '持っています')]);
+  }
+  if (sm.next) b.push(['b-soon', `発売予定：${sm.next.vol}巻（${fmtDate(sm.next.date)}）`]);
+  return b;
+}
+
+function render() {
+  const list = state.series.filter((s) => s.kind === tab);
+  const rank = (s) => { const sm = summarize(s); return sm.newer.length ? 0 : sm.next ? 1 : 2; };
+  list.sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title, 'ja'));
+  if (!list.length) {
+    $('list').innerHTML = `<div class="empty">まだ登録がありません。<br>「＋ 追加」から作品を登録してください。</div>`;
+    return;
+  }
+  const volLabel = tab === 'rent' ? '借りた最新巻' : '持っている巻';
+  $('list').innerHTML = list.map((s) => {
+    const sm = summarize(s);
+    const badges = badgesFor(s, sm).map(([c, t]) => `<span class="badge ${c}">${esc(t)}</span>`).join('');
+    const latestTxt = sm.latest
+      ? `出ている最新：${sm.latest.vol}巻（${fmtDate(sm.latest.date)}）`
+      : '';
+    const checked = s.cache ? `確認：${new Date(s.cache.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : '';
+    const shopRow = s.kind === 'rent' ? `
+      <div class="row"><span class="label">店頭で確認</span>
+        <button class="btn small" data-act="shop-" data-id="${s.id}">－</button>
+        <b>${s.shopVol || 0}</b>巻
+        <button class="btn small" data-act="shop+" data-id="${s.id}">＋</button></div>` : '';
+    return `<div class="card">
+      <h2>${esc(s.title)}</h2>
+      <div class="meta">${esc(s.creator || '')}${s.creator ? '　' : ''}${esc(latestTxt)}</div>
+      <div class="badges">${badges}</div>
+      <div class="row"><span class="label">${volLabel}</span>
+        <button class="btn small" data-act="vol-" data-id="${s.id}">－</button>
+        <b>${s.vol}</b>巻
+        <button class="btn small" data-act="vol+" data-id="${s.id}">＋</button></div>
+      ${shopRow}
+      <div class="row">
+        <button class="btn small" data-act="edit" data-id="${s.id}">編集</button>
+        <button class="btn small" data-act="one" data-id="${s.id}">この作品だけ確認</button>
+        <span class="meta" style="margin-left:auto">${esc(checked)}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function showTab(t) {
+  tab = t;
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+  $('listView').classList.toggle('hidden', t === 'settings');
+  $('settingsView').classList.toggle('hidden', t !== 'settings');
+  if (t !== 'settings') render();
+}
+
+/* ---------- 追加・編集 ---------- */
+
+function openAdd() {
+  editingId = null;
+  $('addStep1').classList.remove('hidden');
+  $('addStep2').classList.add('hidden');
+  $('qTitle').value = ''; $('qCreator').value = '';
+  $('searchMsg').textContent = ''; $('cands').innerHTML = '';
+  $('addDlg').showModal();
+  $('qTitle').focus();
+}
+
+function openEdit(s, preset) {
+  editingId = s ? s.id : null;
+  const v = s || preset;
+  $('addStep1').classList.add('hidden');
+  $('addStep2').classList.remove('hidden');
+  $('eTitle').value = v.title || '';
+  $('eCreator').value = v.creator || '';
+  $('eKind').value = v.kind || tab;
+  $('eVol').value = v.vol != null ? v.vol : '';
+  $('eShop').value = v.shopVol || '';
+  $('deleteBtn').classList.toggle('hidden', !s);
+  syncKind();
+  if (!$('addDlg').open) $('addDlg').showModal();
+}
+
+function syncKind() {
+  const rent = $('eKind').value === 'rent';
+  $('eVolLabel').textContent = rent ? '借りた最新の巻' : '持っている最新の巻';
+  $('eShopWrap').classList.toggle('hidden', !rent);
+}
+
+async function doSearch() {
+  const title = $('qTitle').value.trim();
+  const creator = $('qCreator').value.trim();
+  if (!title) return;
+  $('searchBtn').disabled = true;
+  $('searchMsg').textContent = '検索中…';
+  $('cands').innerHTML = '';
+  try {
+    const items = await fetchNdl(title, creator);
+    const cs = candidates(items);
+    $('searchMsg').textContent = cs.length
+      ? '該当する作品を選んでください（巻数のある本だけ表示しています）'
+      : `直近${state.settings.years}年の本が見つかりませんでした。表記を変えるか、下のボタンでそのまま登録できます。`;
+    $('cands').innerHTML = cs.slice(0, 15).map((c, i) =>
+      `<button class="btn cand" data-cand="${i}"><b>${esc(c.title)}</b><br><span class="note">${esc(c.publisher)}　${c.maxVol ? `最新${c.maxVol}巻まで` : ''}${c.nextVol ? `（${c.nextVol.vol}巻は${fmtDate(c.nextVol.date)}発売予定）` : ''}・${c.count}件</span></button>`
+    ).join('') + `<button class="btn cand" data-cand="raw">入力した名前「${esc(title)}」のまま登録する</button>`;
+    $('cands').onclick = (ev) => {
+      const b = ev.target.closest('[data-cand]');
+      if (!b) return;
+      const c = b.dataset.cand === 'raw' ? { title, maxVol: '' } : cs[+b.dataset.cand];
+      openEdit(null, { title: c.title, creator, kind: tab === 'settings' ? 'own' : tab, vol: c.maxVol });
+    };
+  } catch (e) {
+    $('searchMsg').textContent = e.message;
+  } finally {
+    $('searchBtn').disabled = false;
+    setProgress('');
+  }
+}
+
+function saveEdit(ev) {
+  ev.preventDefault();
+  const data = {
+    title: $('eTitle').value.trim(),
+    creator: $('eCreator').value.trim(),
+    kind: $('eKind').value,
+    vol: Math.max(0, parseInt($('eVol').value, 10) || 0),
+    shopVol: Math.max(0, parseInt($('eShop').value, 10) || 0),
+  };
+  if (!data.title) return;
+  let s = state.series.find((x) => x.id === editingId);
+  if (s) {
+    // 作品名か作者が変わったら古い検索結果は使えない
+    if (s.title !== data.title || s.creator !== data.creator) delete s.cache;
+    Object.assign(s, data);
+  } else {
+    s = Object.assign({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, data);
+    state.series.push(s);
+  }
+  save();
+  $('addDlg').close();
+  showTab(s.kind);
+  if (!s.cache) checkOne(s);
+}
+
+async function checkOne(s) {
+  if (checking) return;
+  checking = true;
+  setProgress(`確認中：${s.title}`);
+  try {
+    const items = await fetchNdl(s.title, s.creator);
+    s.cache = { at: Date.now(), vols: toVolumes(items, s.title) };
+    delete s.error;
+    setProgress('');
+  } catch (e) {
+    s.error = e.message;
+    setProgress(e.message);
+  }
+  checking = false;
+  save();
+  render();
+}
+
+/* ---------- バックアップ ---------- */
+
+function exportJson() { return JSON.stringify(state, null, 1); }
+function importJson(text) {
+  let s;
+  try { s = JSON.parse(text); } catch (e) { alert('読み込めませんでした（形式が違います）'); return; }
+  if (!s || !Array.isArray(s.series)) { alert('読み込めませんでした（作品リストがありません）'); return; }
+  if (!confirm(`${s.series.length}作品を読み込みます。今のリストは置き換わります。よろしいですか？`)) return;
+  localStorage.setItem(STORE_KEY, JSON.stringify(s));
+  state = load();
+  applySettingsInputs();
+  alert('読み込みました');
+}
+function applySettingsInputs() {
+  $('lagDays').value = state.settings.lagDays;
+  $('years').value = state.settings.years;
+}
+
+/* ---------- イベント ---------- */
+
+document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+$('checkBtn').addEventListener('click', () => checkAll(false));
+$('addBtn').addEventListener('click', openAdd);
+$('searchBtn').addEventListener('click', doSearch);
+$('qTitle').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
+$('qCreator').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
+$('eKind').addEventListener('change', syncKind);
+$('editForm').addEventListener('submit', saveEdit);
+$('addDlg').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) $('addDlg').close(); });
+$('deleteBtn').addEventListener('click', () => {
+  const s = state.series.find((x) => x.id === editingId);
+  if (!s || !confirm(`「${s.title}」を削除しますか？`)) return;
+  state.series = state.series.filter((x) => x.id !== editingId);
+  save();
+  $('addDlg').close();
+  render();
+});
+$('list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const s = state.series.find((x) => x.id === b.dataset.id);
+  if (!s) return;
+  const act = b.dataset.act;
+  if (act === 'edit') return openEdit(s);
+  if (act === 'one') return checkOne(s);
+  if (act === 'vol+') s.vol++;
+  if (act === 'vol-') s.vol = Math.max(0, s.vol - 1);
+  if (act === 'shop+') s.shopVol = (s.shopVol || 0) + 1;
+  if (act === 'shop-') s.shopVol = Math.max(0, (s.shopVol || 0) - 1);
+  save();
+  render();
+});
+$('lagDays').addEventListener('change', () => { state.settings.lagDays = Math.max(0, parseInt($('lagDays').value, 10) || 0); save(); });
+$('years').addEventListener('change', () => {
+  state.settings.years = Math.min(30, Math.max(1, parseInt($('years').value, 10) || 3));
+  // 期間が変わると結果も変わるので、次回は全件取り直す
+  state.series.forEach((s) => delete s.cache);
+  save();
+});
+$('exportFile').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' }));
+  a.download = `comic-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+$('exportText').addEventListener('click', () => { $('backupText').value = exportJson(); $('backupText').select(); });
+$('importText').addEventListener('click', () => importJson($('backupText').value));
+$('importFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  if (f) importJson(await f.text());
+  e.target.value = '';
+});
+
+applySettingsInputs();
+render();
+</script>
+</body>
+</html>
